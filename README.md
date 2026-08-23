@@ -1,15 +1,26 @@
-# halo-preview
+# halo-notch
 
-Show a model's work in [Halo](https://apps.microsoft.com/detail/9N9RS278CWK2)'s notch — as a picture, as a
-live page, or as a small UI drawn in the pill itself.
+A Claude Code plugin. Show your work in [Halo](https://apps.microsoft.com/detail/9N9RS278CWK2)'s notch —
+as a picture, as a live page, or as a small UI drawn in the pill that the user can actually move.
 
-Halo is a Windows "dynamic island". It has a loopback HTTP API, and this is the thin layer that lets a
-Claude Code skill use it without re-learning the API each time.
+Halo is a Windows "dynamic island". It has a loopback HTTP API; this is the layer that lets a model use it
+without re-learning the API each time, plus the skills that tell it when to.
+
+## Install
+
+```
+/plugin marketplace add phoseinq/halo-notch
+/plugin install halo-notch@halo-notch
+```
+
+Then ask for it: "show me that chart in the notch", "put a slider in the pill for the quality setting".
 
 ## What is here
 
 | | |
 |---|---|
+| `skills/show-in-halo` | when to put a picture or a page in the notch, and how to write a page that survives being opened from `file://`. |
+| `skills/halo-panel` | a live UI in the pill: rows, what reads back, and the four-row ceiling. |
 | `scripts/Halo.psm1` | the client. Finds Halo, checks it will do the thing, sends the request, explains the refusal. |
 | `scripts/halo-show.ps1` | render an HTML file with headless Chrome and raise a banner carrying it. Clicking opens the page itself. |
 | `examples/` | pages built to be shown this way, plus a live monitor that drives the pill from a loop. |
@@ -65,6 +76,11 @@ control / settings is a separate switch in Halo's settings, and a request to a s
 **A local proxy eats loopback.** AdGuard, or a VPN client's TUN adapter, sets a system proxy that applies
 to 127.0.0.1 as well, and the request never arrives. The client turns the handler's proxy off explicitly;
 `-NoProxy` on `Invoke-RestMethod` was not enough on the machine this was written on.
+
+**One client, kept.** A fresh `HttpClient` per request is the documented way to run out of sockets - each
+dispose leaves the connection in TIME_WAIT. It failed exactly once here, and Halo's own trace had logged
+the reply as 200 while this side reported "not answering", which is what sent the search to the right
+place. 240 requests now leave 3 sockets behind instead of 240.
 
 **Two Halos, two settings files.** The unpackaged build writes to `%LOCALAPPDATA%\Halo`; the Store build's
 writes are redirected into its package `LocalCache`. Both can be installed at once. The client reads both

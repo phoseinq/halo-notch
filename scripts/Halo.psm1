@@ -113,16 +113,31 @@ function Assert-HaloCapability {
 # ------------------------------------------------------------------------------------------------
 # The wire
 
+# One client, kept. A fresh HttpClient per request is the documented way to run out of sockets: each
+# dispose leaves the connection in TIME_WAIT, and after a few dozen calls a request fails to connect even
+# though the server is fine. Seen exactly once here and chased down through Halo's own trace, which had
+# logged the reply as 200 - written, shut down and drained - while this side reported "not answering".
+$script:Clients = @{}
+
+function Get-HaloClient {
+    param([Parameter(Mandatory)][string]$BaseUri)
+    if ($script:Clients.ContainsKey($BaseUri)) { return $script:Clients[$BaseUri] }
+
+    # UseProxy off explicitly, and that is not tidiness. A local filtering proxy - AdGuard, a VPN client's
+    # TUN adapter - sets a system proxy that applies to loopback as well, and the request never reaches
+    # Halo at all. `-NoProxy` on Invoke-RestMethod was not enough on the machine this was written on.
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(20)
+    $script:Clients[$BaseUri] = $client
+    return $client
+}
+
 function Invoke-HaloRequest {
     <#
     .SYNOPSIS
     One request. Returns the status and the parsed body; does not throw on a non-200.
-
-    .DESCRIPTION
-    HttpClient with UseProxy explicitly off, and that is not defensive tidiness. A local filtering proxy
-    - AdGuard, a VPN client's TUN adapter - sets a system proxy that applies to loopback as well, and the
-    request never reaches Halo at all. `-NoProxy` on Invoke-RestMethod was not enough on the machine this
-    was written on; turning the handler's proxy off is.
     #>
     [CmdletBinding()]
     param(
@@ -130,44 +145,47 @@ function Invoke-HaloRequest {
         [Parameter(Mandatory)][ValidateSet('GET', 'POST', 'PATCH')][string]$Method,
         [Parameter(Mandatory)][string]$Path,
         $Body,
-        [int]$TimeoutSeconds = 15
+        [int]$Retries = 2
     )
 
-    $handler = [System.Net.Http.HttpClientHandler]::new()
-    $handler.UseProxy = $false
-    $client = [System.Net.Http.HttpClient]::new($handler)
-    try {
-        $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
-        $client.DefaultRequestHeaders.Add('Authorization', "Bearer $($Endpoint.Token)")
-        $uri = "$($Endpoint.BaseUri)$Path"
+    $client = Get-HaloClient -BaseUri $Endpoint.BaseUri
+    $uri = "$($Endpoint.BaseUri)$Path"
+    $last = $null
 
-        if ($Method -eq 'GET') {
-            $response = $client.GetAsync($uri).GetAwaiter().GetResult()
-        } else {
+    # Retried because loopback is not the same thing as reliable: a connection can still be refused while
+    # the listener is between accepts. Only the transport failure is retried - a 4xx is an answer and
+    # sending it again would just annoy Halo, and POSTs here are idempotent enough for two goes.
+    for ($attempt = 0; $attempt -le $Retries; $attempt++) {
+        $message = [System.Net.Http.HttpRequestMessage]::new(
+            [System.Net.Http.HttpMethod]::new($Method), $uri)
+        # per-request rather than on DefaultRequestHeaders, so one cached client can serve two endpoints
+        $message.Headers.Add('Authorization', "Bearer $($Endpoint.Token)")
+        if ($Method -ne 'GET') {
             # Depth 12: a panel spec is rows of options of labels, and ConvertTo-Json's default of 2
             # silently turns everything below it into the literal string "System.Object[]" - a spec that
             # looks right in the shell and arrives at Halo as nonsense.
             $json = if ($null -eq $Body) { '{}' } else { $Body | ConvertTo-Json -Compress -Depth 12 }
-            $content = [System.Net.Http.StringContent]::new($json, [Text.Encoding]::UTF8, 'application/json')
-            $response = if ($Method -eq 'POST') {
-                $client.PostAsync($uri, $content).GetAwaiter().GetResult()
-            } else {
-                $client.PatchAsync($uri, $content).GetAwaiter().GetResult()
-            }
+            $message.Content = [System.Net.Http.StringContent]::new($json, [Text.Encoding]::UTF8, 'application/json')
         }
 
-        $text = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-        $parsed = $null
-        if ($text) { try { $parsed = $text | ConvertFrom-Json } catch { $parsed = $text } }
-        return [pscustomobject]@{
-            Status = [int]$response.StatusCode
-            Body   = $parsed
-            Raw    = $text
+        try {
+            $response = $client.SendAsync($message).GetAwaiter().GetResult()
+            $text = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            $parsed = $null
+            if ($text) { try { $parsed = $text | ConvertFrom-Json } catch { $parsed = $text } }
+            return [pscustomobject]@{
+                Status = [int]$response.StatusCode
+                Body   = $parsed
+                Raw    = $text
+            }
+        } catch {
+            $last = $_
+            if ($attempt -lt $Retries) { Start-Sleep -Milliseconds (120 * ($attempt + 1)) }
+        } finally {
+            $message.Dispose()
         }
-    } finally {
-        $client.Dispose()
-        $handler.Dispose()
     }
+    throw $last
 }
 
 function Assert-HaloOk {
@@ -325,5 +343,5 @@ function Test-Halo {
 }
 
 Export-ModuleMember -Function `
-    Get-HaloEndpoint, Assert-HaloCapability, Invoke-HaloRequest, Assert-HaloOk, `
+    Get-HaloEndpoint, Assert-HaloCapability, Invoke-HaloRequest, Assert-HaloOk, Get-HaloClient, `
     Send-HaloNotice, Show-HaloPanel, Get-HaloPanel, Close-HaloPanel, Get-HaloState, Test-Halo

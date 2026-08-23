@@ -1,0 +1,13 @@
+{
+  "name": "halo-notch",
+  "owner": {
+    "name": "phoseinq"
+  },
+  "plugins": [
+    {
+      "name": "halo-notch",
+      "source": "./",
+      "description": "Show your work in Halo's notch on Windows: a picture, a live page, or a small UI drawn in the pill that the user can actually move."
+    }
+  ]
+}
