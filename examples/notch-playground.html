@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notch playground</title>
+<style>
+  :root {
+    --bg: #06060f; --ink: #e9e9f4; --dim: #8b8b9e;
+    --violet: #a78bfa; --blue: #78b8ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background:
+      radial-gradient(120% 90% at 50% 0%, #1a1b3d 0%, #0a0b1e 55%, #06060f 100%);
+    color: var(--ink); font: 15px/1.6 "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center; padding: 40px 20px 60px;
+  }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--dim); font-size: 14px; margin: 0 0 30px; text-align: center; max-width: 560px; }
+  .stage {
+    width: min(760px, 100%); height: 190px; border-radius: 18px; position: relative;
+    background: linear-gradient(135deg, #2b2350 0%, #4a2c63 45%, #6d3a52 100%);
+    overflow: hidden; display: flex; justify-content: center; margin-bottom: 26px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  #pill {
+    position: relative; background: #08080c; transition: none;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  #pill::after {
+    content: ''; position: absolute; inset: -14px; border-radius: inherit; pointer-events: none;
+    box-shadow: 0 0 var(--glowsize, 0px) var(--glow, transparent); opacity: .9;
+  }
+  .eye { width: 9px; border-radius: 5px; background: linear-gradient(#9ed2ff, #d9a6ff); }
+  .panel {
+    width: min(760px, 100%); display: grid; gap: 18px;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  }
+  .card {
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.1);
+    border-radius: 14px; padding: 16px 18px;
+  }
+  label { display: block; font-size: 12px; letter-spacing: .07em; text-transform: uppercase;
+          color: var(--dim); margin-bottom: 10px; }
+  output { float: right; color: var(--violet); font-variant-numeric: tabular-nums; text-transform: none;
+           letter-spacing: 0; }
+  input[type=range] { width: 100%; accent-color: var(--violet); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  button {
+    flex: 1 1 auto; min-width: 78px; padding: 9px 12px; border-radius: 9px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: var(--ink);
+    font: inherit; font-size: 13px; transition: background .15s, border-color .15s;
+  }
+  button:hover { background: rgba(167,139,250,.18); border-color: rgba(167,139,250,.5); }
+  button.on { background: var(--violet); border-color: var(--violet); color: #16062e; font-weight: 600; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 28px; text-align: center; max-width: 560px; }
+  kbd { background: rgba(255,255,255,.09); border-radius: 5px; padding: 1px 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<h1>Notch playground</h1>
+<p class="sub">Everything below is live. Drag a slider and the pill above changes as you drag &mdash;
+if this were the thumbnail from the banner, nothing would move.</p>
+
+<div class="stage">
+  <div id="pill"><span class="eye"></span><span class="eye"></span></div>
+</div>
+
+<div class="panel">
+  <div class="card">
+    <label>Width <output id="wv">220px</output></label>
+    <input type="range" id="w" min="90" max="560" value="220">
+    <label style="margin-top:16px">Height <output id="hv">40px</output></label>
+    <input type="range" id="h" min="26" max="130" value="40">
+  </div>
+
+  <div class="card">
+    <label>Corner radius <output id="rv">18px</output></label>
+    <input type="range" id="r" min="0" max="60" value="18">
+    <label style="margin-top:16px">Halo glow <output id="gv">18px</output></label>
+    <input type="range" id="g" min="0" max="90" value="18">
+  </div>
+
+  <div class="card">
+    <label>Glow colour</label>
+    <div class="row" id="hues">
+      <button data-hue="#a78bfa" class="on">Violet</button>
+      <button data-hue="#78b8ff">Blue</button>
+      <button data-hue="#6ee7a9">Green</button>
+      <button data-hue="#ff9d6e">Amber</button>
+    </div>
+    <label style="margin-top:16px">Eyes</label>
+    <div class="row">
+      <button id="blink">Blink</button>
+      <button id="squint">Squint</button>
+      <button id="wide">Wide</button>
+    </div>
+  </div>
+</div>
+
+<p class="note">Clicked <b id="clicks">0</b> times. Press <kbd>Space</kbd> to blink from the keyboard &mdash;
+proof this is a running page and not a screenshot of one.</p>
+
+<script>
+  const pill = document.getElementById('pill');
+  const eyes = [...document.querySelectorAll('.eye')];
+  const state = { w: 220, h: 40, r: 18, g: 18, hue: '#a78bfa', eye: 18 };
+
+  function paint() {
+    pill.style.width = state.w + 'px';
+    pill.style.height = state.h + 'px';
+    pill.style.borderRadius = state.r + 'px';
+    pill.style.setProperty('--glow', state.hue);
+    pill.style.setProperty('--glowsize', state.g + 'px');
+    const cap = Math.max(4, Math.min(state.eye, state.h - 12));
+    eyes.forEach(e => e.style.height = cap + 'px');
+  }
+
+  function bind(id, key, unit) {
+    const input = document.getElementById(id);
+    const out = document.getElementById(id + 'v');
+    input.addEventListener('input', () => {
+      state[key] = +input.value;
+      out.textContent = input.value + unit;
+      paint();
+    });
+  }
+  bind('w', 'w', 'px'); bind('h', 'h', 'px'); bind('r', 'r', 'px'); bind('g', 'g', 'px');
+
+  document.getElementById('hues').addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    [...e.currentTarget.children].forEach(b => b.classList.toggle('on', b === button));
+    state.hue = button.dataset.hue;
+    paint();
+  });
+
+  let clicks = 0;
+  document.addEventListener('click', () => {
+    document.getElementById('clicks').textContent = ++clicks;
+  });
+
+  function blink() {
+    const was = state.eye;
+    state.eye = 3; paint();
+    setTimeout(() => { state.eye = was; paint(); }, 130);
+  }
+  document.getElementById('blink').addEventListener('click', blink);
+  document.getElementById('squint').addEventListener('click', () => { state.eye = 8; paint(); });
+  document.getElementById('wide').addEventListener('click', () => { state.eye = 26; paint(); });
+  addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); blink(); } });
+
+  // an idle blink every few seconds, so the page is visibly alive the moment it opens
+  setInterval(() => { if (Math.random() < 0.5) blink(); }, 3200);
+
+  paint();
+</script>
+</body>
+</html>

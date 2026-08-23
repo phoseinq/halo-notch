@@ -1,0 +1,4 @@
+# thumbnails and throwaway chrome profiles land in TEMP, but just in case
+out/
+*.tmp
+.DS_Store
